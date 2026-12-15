@@ -1,0 +1,9 @@
+# Compiled QNX 8.0 ELF binaries and IFS image
+brake_ecu
+cutover_supervisor
+cutover_test
+cutover.ifs
+hello
+*.o
+*.log
+aegis.build

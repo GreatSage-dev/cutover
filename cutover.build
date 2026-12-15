@@ -1,0 +1,42 @@
+[virtual=x86_64,multiboot] .bootstrap = {
+    startup-x86 -D8250
+    PATH=/proc/boot procnto-smp-instr -v
+}
+
+[+script] .script = {
+    display_msg "=== Cutover QNX 8.0 Microkernel Booting ==="
+    devc-ser8250 -u1 -e -b115200 0x3f8^0,4 &
+    waitfor /dev/ser1 4
+    reopen /dev/ser1
+    slogger2 &
+    waitfor /dev/slog2 4
+
+    /proc/boot/brake_ecu 1 1 /dev/ecu/brake 0 &
+    waitfor /dev/ecu/brake 4
+    /proc/boot/cutover_supervisor &
+    waitfor /dev/cutover/uds 4
+
+    /proc/boot/cutover_test
+    slog2info -b cutover_sup
+    display_msg "=== Cutover Verification Complete ==="
+}
+
+[type=link] /usr/lib/ldqnx-64.so.2=/proc/boot/ldqnx-64.so.2
+[type=link] /bin/sh=/proc/boot/ksh
+[type=link] /dev/console=/dev/ser1
+[type=link] /tmp=/dev/shmem
+
+ldqnx-64.so.2
+libc.so.6
+libm.so.3
+libgcc_s.so.1
+libsecpol.so.1
+libslog2.so.1
+libslog2parse.so.1
+devc-ser8250
+slogger2
+slog2info
+ksh
+/proc/boot/brake_ecu=./brake_ecu
+/proc/boot/cutover_supervisor=./cutover_supervisor
+/proc/boot/cutover_test=./cutover_test
