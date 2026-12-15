@@ -76,7 +76,32 @@
     }
     .btn-ghost:hover { border-color: var(--ink); }
 
-    /* Hairline Metric Strip */
+    .hero-media {
+      margin-top: 32px; border-radius: 8px; overflow: hidden;
+      border: 1px solid var(--line); background: #11161C;
+    }
+    .hero-media img {
+      display: block; width: 100%; height: clamp(220px, 34vw, 400px); object-fit: cover;
+    }
+    .hero-caption {
+      padding: 10px 16px; background: var(--surface); border-top: 1px solid var(--line);
+      font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+
+    /* Live Interactive QNX 8.0 Microkernel SVG Schematic */
+    .arch-svg-wrap {
+      margin-bottom: 18px; border: 1px solid var(--line); border-radius: 6px;
+      background: #FAFBFA; padding: 12px;
+    }
+    .arch-svg-wrap svg { display: block; width: 100%; height: auto; }
+    @keyframes canFlow {
+      from { stroke-dashoffset: 24; }
+      to   { stroke-dashoffset: 0; }
+    }
+    .flow-active { stroke-dasharray: 6 6; animation: canFlow 0.7s linear infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .flow-active { animation: none; }
+    }
     .metrics {
       display: grid; grid-template-columns: repeat(4, 1fr);
       border-bottom: 1px solid var(--line);
@@ -225,6 +250,13 @@
         <a class="btn-ghost" href="#codelab">Read QNX 8.0 Codelab</a>
         <a class="btn-ghost" href="https://github.com/GreatSage-dev/cutover" target="_blank" rel="noopener">Clone Repository</a>
       </div>
+      <figure class="hero-media">
+        <img src="assets/hero-brake-rig.jpg" alt="Precision CNC automotive brake caliper and cross-drilled rotor on a wet-road hydraulic test rig" />
+        <figcaption class="hero-caption">
+          <span>Target domain: ISO 11898 CAN brake-by-wire ECU software (+5% wet-road calibration verified inside +/-10% safety envelope)</span>
+          <span class="mono">QNX OS 8.0 · x86_64 QEMU</span>
+        </figcaption>
+      </figure>
     </div>
 
     <div class="wrap metrics num">
@@ -265,6 +297,38 @@
 
         <div class="stage">
           <div class="stage-left">
+            <div class="arch-svg-wrap" aria-label="Live QNX 8.0 Microkernel Pathname Stacking Diagram">
+              <svg viewBox="0 0 600 185" xmlns="http://www.w3.org/2000/svg">
+                <!-- CAN Bus Input -->
+                <rect x="8" y="64" width="116" height="56" rx="6" fill="#FFFFFF" stroke="#0F1419" stroke-width="1.5"/>
+                <text x="66" y="88" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" font-weight="700" fill="#0F1419">Vehicle CAN</text>
+                <text x="66" y="105" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="10" fill="#4B5563">0x101 (250 Hz)</text>
+
+                <!-- /dev/ecu/brake Pathnode -->
+                <rect x="164" y="64" width="132" height="56" rx="6" fill="#FFFFFF" stroke="#0F1419" stroke-width="1.5"/>
+                <text x="230" y="88" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="10.5" font-weight="600" fill="#0F1419">/dev/ecu/brake</text>
+                <text id="svg-mount-lbl" x="230" y="105" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="9.5" fill="#157347">_RESMGR_FLAG_BEFORE</text>
+
+                <!-- Line: CAN -> Pathnode -->
+                <line x1="124" y1="92" x2="164" y2="92" stroke="#157347" stroke-width="2.5" class="flow-active"/>
+
+                <!-- Line: Pathnode -> ECU v1 (CPU 0) -->
+                <path id="svg-line-v1" d="M296 80 L345 44 L388 44" fill="none" stroke="#157347" stroke-width="2.5" class="flow-active"/>
+                <!-- Line: Pathnode -> ECU v2 (CPU 1) -->
+                <path id="svg-line-v2" d="M296 104 L345 140 L388 140" fill="none" stroke="#9CA3AF" stroke-width="2" stroke-dasharray="4 4"/>
+
+                <!-- ECU v1 Box (CPU 0) -->
+                <rect id="svg-box-v1" x="388" y="16" width="200" height="56" rx="6" fill="#E8F5EE" stroke="#157347" stroke-width="1.5"/>
+                <text x="488" y="39" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="700" fill="#0F1419">ECU v1 (CPU 0 · Isolated)</text>
+                <text id="svg-v1-sub" x="488" y="56" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="10" fill="#157347">ACTIVE · 1800 Nm</text>
+
+                <!-- ECU v2 Box (CPU 1) -->
+                <rect id="svg-box-v2" x="388" y="112" width="200" height="56" rx="6" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="1.5"/>
+                <text x="488" y="135" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" font-weight="700" fill="#0F1419">Candidate v2 (CPU 1 · Isolated)</text>
+                <text id="svg-v2-sub" x="488" y="152" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="10" fill="#4B5563">SHADOW · procmgr_ability</text>
+              </svg>
+            </div>
+
             <div id="status-badge" class="status-line status-ok">APPROVED &amp; HOT-SWAPPED</div>
             <h3 id="sc-title" style="margin:0 0 8px;font-size:20px;"></h3>
             <p id="sc-desc" style="margin:0;color:var(--muted);font-size:14.5px;"></p>
@@ -495,6 +559,41 @@ mkifs cutover.build cutover.ifs</pre>
       m.style.left = s.markerLeft;
       m.style.background = s.ok ? 'var(--ok)' : 'var(--err)';
       document.getElementById('term-log').textContent = s.log;
+
+      /* Update live QNX 8.0 Microkernel SVG schematic */
+      const lineV1 = document.getElementById('svg-line-v1');
+      const lineV2 = document.getElementById('svg-line-v2');
+      const boxV1  = document.getElementById('svg-box-v1');
+      const boxV2  = document.getElementById('svg-box-v2');
+      const subV1  = document.getElementById('svg-v1-sub');
+      const subV2  = document.getElementById('svg-v2-sub');
+      const mLbl   = document.getElementById('svg-mount-lbl');
+
+      if (s.ok) {
+        lineV1.setAttribute('stroke', '#9CA3AF');
+        lineV1.classList.remove('flow-active');
+        lineV2.setAttribute('stroke', '#157347');
+        lineV2.setAttribute('stroke-width', '2.5');
+        lineV2.classList.add('flow-active');
+        boxV1.setAttribute('fill', '#F3F4F6'); boxV1.setAttribute('stroke', '#9CA3AF');
+        boxV2.setAttribute('fill', '#E8F5EE'); boxV2.setAttribute('stroke', '#157347');
+        subV1.textContent = 'RETIRED CLEANLY (0 ENOENT)'; subV1.setAttribute('fill', '#4B5563');
+        subV2.textContent = id === 't11' ? 'v1->v2->v3 · 119/119 OK' : 'PROMOTED · 1890 Nm (+5%)';
+        subV2.setAttribute('fill', '#157347');
+        mLbl.textContent = '_RESMGR_FLAG_BEFORE -> v2/v3'; mLbl.setAttribute('fill', '#157347');
+      } else {
+        lineV1.setAttribute('stroke', '#157347');
+        lineV1.classList.add('flow-active');
+        lineV2.setAttribute('stroke', '#B42318');
+        lineV2.setAttribute('stroke-width', '2');
+        lineV2.classList.remove('flow-active');
+        boxV1.setAttribute('fill', '#E8F5EE'); boxV1.setAttribute('stroke', '#157347');
+        boxV2.setAttribute('fill', '#FDECEB'); boxV2.setAttribute('stroke', '#B42318');
+        subV1.textContent = 'ACTIVE · 0 DROPPED FRAMES'; subV1.setAttribute('fill', '#157347');
+        subV2.textContent = id === 't5' ? 'SIGSEGV ISOLATED BY QNX' : (id === 't6' ? 'WATCHDOG -> SIGKILL' : 'REJECTED & KILLED');
+        subV2.setAttribute('fill', '#B42318');
+        mLbl.textContent = 'ROLLBACK -> v1 UNBROKEN'; mLbl.setAttribute('fill', '#B42318');
+      }
     }
     tabs.forEach(t => t.addEventListener('click', () => render(t.dataset.id)));
     render('t7');
