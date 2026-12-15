@@ -10,8 +10,8 @@ brake_ecu: src/brake_ecu.c src/cutover_proto.h
 cutover_supervisor: src/cutover_supervisor.c src/cutover_proto.h
 	$(CC) $(TARGET) $(CFLAGS) -o $@ src/cutover_supervisor.c -lslog2
 
-cutover_test: src/cutover_test.c src/cutover_proto.h
-	$(CC) $(TARGET) $(CFLAGS) -o $@ src/cutover_test.c
+cutover_test: tests/test_cutover.c src/cutover_proto.h
+	$(CC) $(TARGET) $(CFLAGS) -o $@ tests/test_cutover.c
 
 cutover.ifs: brake_ecu cutover_supervisor cutover_test cutover.build
 	mkifs cutover.build cutover.ifs

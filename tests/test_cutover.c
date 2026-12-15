@@ -8,7 +8,7 @@
 #include <sys/wait.h>
 #include <sys/neutrino.h>
 #include <sys/syspage.h>
-#include "cutover_proto.h"
+#include "../src/cutover_proto.h"
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -241,7 +241,7 @@ int main(void) {
     /* Stop concurrent live vehicle CAN client and verify 0 lost brake actuations across v1->v2->v3 */
     stream.running = 0;
     pthread_join(stream_th, NULL);
-    snprintf(buf, sizeof(buf), "%u/%u live frames actuated, %u lost, %u seamless reconnects (v1+v2+v3)",
+    snprintf(buf, sizeof(buf), "%u/%u live frames actuated, %u lost, %u zero-loss reconnects (v1+v2+v3)",
              stream.actuated, stream.sent, stream.lost, stream.reconnects);
     check(stream.sent >= 30 && stream.lost == 0 && stream.seen_mask == ((1u << 1) | (1u << 2) | (1u << 3)),
           "T11 CONCURRENT: Live Vehicle CAN Stream", buf);

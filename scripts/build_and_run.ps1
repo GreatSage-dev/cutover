@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 Write-Host "[1/3] Compiling QNX 8.0 x86_64 binaries with qcc..."
-cmd /c "call `"$QnxEnv`" && qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o brake_ecu src\brake_ecu.c -lslog2 && qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o cutover_supervisor src\cutover_supervisor.c -lslog2 && qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o cutover_test src\cutover_test.c && mkifs cutover.build cutover.ifs"
+cmd /c "call `"$QnxEnv`" && qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o brake_ecu src\brake_ecu.c -lslog2 && qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o cutover_supervisor src\cutover_supervisor.c -lslog2 && qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o cutover_test tests\test_cutover.c && mkifs cutover.build cutover.ifs"
 if ($LASTEXITCODE -ne 0) { throw "QNX build or mkifs failed with exit code $LASTEXITCODE" }
 
 Write-Host "[2/3] Booting cutover.ifs inside QEMU (QNX 8.0 procnto-smp-instr)..."

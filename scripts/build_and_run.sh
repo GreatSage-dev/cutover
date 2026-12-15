@@ -10,7 +10,7 @@ source "$QNX_ENV"
 echo "[1/3] Compiling QNX 8.0 x86_64 binaries with qcc..."
 qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o brake_ecu src/brake_ecu.c -lslog2
 qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o cutover_supervisor src/cutover_supervisor.c -lslog2
-qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o cutover_test src/cutover_test.c
+qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o cutover_test tests/test_cutover.c
 mkifs cutover.build cutover.ifs
 
 echo "[2/3] Booting cutover.ifs inside QEMU..."
