@@ -10,13 +10,14 @@ Cutover hot-swaps live QNX 8.0 vehicle ECU resource managers via `_RESMGR_FLAG_B
 
 Today's automotive OTA updates rely on **ISO 14229 UDS `0x11 ECUReset`**, forcing vehicles to park for 20-45 minutes while ECUs reboot. On monolithic kernels, you cannot stack two live user-space device servers on the same `/dev/ecu/brake` path.
 
-Cutover leverages **6 native QNX OS 8.0 primitives**:
-1. **Resource Manager Pathname Stacking (`_RESMGR_FLAG_BEFORE`)**: Mounts candidate ECU `v2` directly onto `/dev/ecu/brake` alongside live `v1`, eliminating any `ENOENT` window during handoff.
-2. **Microkernel Address-Space Isolation**: A `SIGSEGV` inside candidate `v2` is isolated by `procnto` while live `v1` continues serving brake frames with `0` drops.
+Cutover leverages **7 native QNX OS 8.0 primitives**:
+1. **Resource Manager Pathname Stacking (`_RESMGR_FLAG_BEFORE`)**: Mounts candidate ECU `v2` directly onto `/dev/ecu/brake` alongside live `v1`, eliminating any `ENOENT` window during handoff (`mount=3.18 ms` under unaccelerated QEMU TCG).
+2. **Microkernel Address-Space Isolation**: A `SIGSEGV` inside candidate `v2` is isolated by `procnto` while live `v1` continues serving concurrent brake frames with `0` lost actuations.
 3. **Kernel-Attested Caller Identity (`ConnectClientInfoExt`)**: Blocks unprivileged (`euid != 0`) UDS OTA commands with `UDS 0x7F / NRC 0x33`.
-4. **Bound Multiprocessing (BMP — `ThreadCtl(_NTO_TCTL_RUNMASK)`)**: Pins active and shadow ECUs to separate CPU cores.
-5. **Supervisor Watchdog + Hard `SIGKILL` Recovery**: Deterministically catches wedged/infinite-loop candidate ECUs (`_NTO_CHF_UNBLOCK` starvation) and recovers cleanly.
-6. **Structured System Logging (`slog2` / `slog2info`)**: Records every UDS rejection, shadow rollback, and microsecond-timed (`ClockCycles()`) cutover.
+4. **Least-Privilege Ability Confinement (`procmgr_ability`)**: Every `brake_ecu` drops `PROCMGR_AID_REBOOT`, `PROCMGR_AID_SPAWN`, `PROCMGR_AID_SETUID`, and `PROCMGR_AID_SETGID` and locks its ability set after attaching.
+5. **Bound Multiprocessing (BMP — `ThreadCtl(_NTO_TCTL_RUNMASK)`)**: Pins active and shadow ECUs to separate CPU cores.
+6. **Supervisor Watchdog + Hard `SIGKILL` Recovery**: Deterministically catches wedged/infinite-loop candidate ECUs (`_NTO_CHF_UNBLOCK` starvation) and recovers cleanly.
+7. **Structured System Logging (`slog2` / `slog2info`) + Real ELF Binary CRC32**: Hashes all 12,288 bytes of `/proc/boot/brake_ecu` before `posix_spawn()` and logs every rejection, rollback, and `ClockCycles()`-timed cutover.
 
 ---
 
@@ -61,20 +62,21 @@ chmod +x scripts/build_and_run.sh
 ================================================================================
   CUTOVER - Zero-Downtime ISO 14229 UDS / ISO 11898 CAN ECU Hot-Swap on QNX 8.0
 ================================================================================
-  [PASS] T1 Baseline Live ECU v1 (ISO 11898 CAN)      | 100/100 CAN 0x101 frames OK on ECU v1 (0 drops)
-  [PASS] T2 Attack: Tampered CRC32 Digest             | REJECTED: CRC32 mismatch (got=0xBAD0C0DE expected=0x81DDCE36)
+  [PASS] T1 Baseline Live ECU v1 (ISO 11898 CAN)      | 100/100 CAN 0x101 frames OK on ECU v1 (ELF=12288B, CRC=0x8D921B6C)
+  [PASS] T2 Attack: Tampered ELF CRC32 Digest         | REJECTED: ELF CRC32 mismatch over 12288B (got=0x8D6D1B93 expected=0x8D921B6C)
   [PASS] T3 Attack: Unprivileged UDS Caller (euid=1000) | REJECTED: unprivileged euid=1000 blocked by ConnectClientInfoExt
   [PASS] T4 Attack: Corrupted Torque Math (+40%)      | ROLLBACK on frame 1: torque divergence (live=160Nm vs cand=224Nm)
 
-Process 8 (brake_ecu) terminated SIGSEGV code=1 fltno=11 ip=0000003de7ce717e mapaddr=000000000000117e ref=0000000000000000
+Process 8 (brake_ecu) terminated SIGSEGV code=1 fltno=11 ip=0000001389a061ee mapaddr=00000000000011ee ref=0000000000000000
   [PASS] T5 Attack: Candidate SIGSEGV Mid-Swap        | ROLLBACK on frame 3: candidate SIGSEGV/disconnect (errno=3)
-  [PASS] T6 Attack: Hung ECU Watchdog (TimerTimeout)  | ROLLBACK on frame 3: watchdog timeout -> SIGKILL (errno=3)
-  [PASS] T7 THROTTLE: Live v1->v2 Cutover             | CUTOVER OK: v2 active via _RESMGR_FLAG_BEFORE in 21550 us (100/100 shadow OK, 0 drops)
+  [PASS] T6 Attack: Hung ECU Watchdog (SIGKILL)       | ROLLBACK on frame 3: watchdog timeout -> SIGKILL (errno=3)
+  [PASS] T7 THROTTLE: Live v1->v2 Cutover             | CUTOVER OK: v2 live (mount=29657 us, handoff=45023 us, 100/100 shadow, 0 drops)
   [PASS] T8 Attack: Corrupted ISO 11898 CAN CRC8      | Malformed CAN CRC8 rejected with errno=77 (EBADMSG=77)
   [PASS] T9 Attack: Post-Cutover v3 Torque Bug        | ROLLBACK on frame 1: torque divergence (live=160Nm vs cand=224Nm)
-  [PASS] T10 THROTTLE: Live v2->v3 Back-to-Back       | CUTOVER OK: v3 active via _RESMGR_FLAG_BEFORE in 8043 us (100/100 shadow OK, 0 drops)
+  [PASS] T10 THROTTLE: Live v2->v3 Back-to-Back       | CUTOVER OK: v3 live (mount=3185 us, handoff=10277 us, 100/100 shadow, 0 drops)
+  [PASS] T11 CONCURRENT: Live Vehicle CAN Stream      | 153/153 live frames actuated, 0 lost, 2 seamless reconnects (v1+v2+v3)
 --------------------------------------------------------------------------------
-  SUMMARY: 10/10 TESTS PASSED | Active ECU on /dev/ecu/brake = v3 (pid=16392)
+  SUMMARY: 11/11 TESTS PASSED | Active ECU on /dev/ecu/brake = v3 (pid=20484)
 ================================================================================
 ```
 

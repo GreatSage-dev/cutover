@@ -97,13 +97,13 @@ chmod +x scripts/build_and_run.sh
 
 Under the hood, the script compiles all 3 binaries with `qcc -Vgcc_ntox86_64 -Wall -Wextra -O2`, packages `cutover.ifs` with `mkifs`, and boots `qemu-system-x86_64 -cpu max -m 512 -smp 2 -kernel cutover.ifs`.
 
-## Step 4: Inspect the Live 10/10 Adversarial & Cutover Proof
+## Step 4: Inspect the Live 11/11 Adversarial, Concurrent & Cutover Proof
 Duration: 3:00
 
-Inside QEMU, QNX 8.0 boots in ~1 second and runs 10 real tests:
+Inside QEMU, QNX 8.0 boots in ~1 second and runs 11 real tests:
 
-* **T1 (Baseline):** 100 ISO 11898 CAN `0x101` brake frames on ECU v1 (`0` drops).
-* **T2 (Tampered CRC32):** `UDS 0x34` with corrupted digest rejected (`UDS 0x7F / NRC 0x72`).
+* **T1 (Baseline):** 100 ISO 11898 CAN `0x101` brake frames on ECU v1 + real IEEE 802.3 CRC32 over `/proc/boot/brake_ecu` (12,288 bytes).
+* **T2 (Tampered ELF CRC32):** `UDS 0x34` with corrupted binary digest rejected before `posix_spawn()` (`UDS 0x7F / NRC 0x72`).
 * **T3 (Unprivileged Caller):** `seteuid(1000)` caller blocked by kernel-attested `ConnectClientInfoExt()` (`UDS 0x7F / NRC 0x33`).
 * **T4 (Silent Math Bug):** Candidate v2 with `+40%` torque overshoot caught on Frame 1 (`live=160Nm vs cand=224Nm`).
 * **T5 (Live `SIGSEGV` Crash):** Candidate v2 dereferences `NULL` on Frame 3; QNX `procnto` isolates the fault, supervisor rolls back with `0` drops on live v1.
@@ -111,6 +111,7 @@ Inside QEMU, QNX 8.0 boots in ~1 second and runs 10 real tests:
 * **T7 (Throttle — Live `v1 -> v2` Cutover):** Valid v2 passes `100/100` shadow frames and hot-swaps onto `/dev/ecu/brake` via `_RESMGR_FLAG_BEFORE` with `0` dropped frames.
 * **T8 (Corrupted CAN CRC8):** Active ECU v2 rejects malformed ISO 11898 frame with `EBADMSG`.
 * **T9 (Post-Cutover v3 Regression):** Faulty v3 caught on Frame 1 while v2 stays live.
-* **T10 (Throttle — Back-to-Back `v2 -> v3` Cutover):** Second live hot-swap succeeds cleanly (`Active ECU = v3`), proving zero stale mount leaks.
+* **T10 (Throttle — Back-to-Back `v2 -> v3` Cutover):** Second live hot-swap succeeds cleanly (`mount=3.18 ms`, `Active ECU = v3`), proving zero stale mount leaks.
+* **T11 (Concurrent Live Vehicle CAN Stream):** An independent background vehicle thread streams ISO 11898 CAN brake frames continuously across `T4`-`T10`, proving `153/153` frames actuated, `0` lost, and `2` seamless reconnects across `v1 -> v2 -> v3` while every ECU runs locked under `procmgr_ability()`.
 
 Finally, `slog2info -b cutover_sup` prints the timestamped QNX kernel audit trail of every rejection, rollback, and cutover.

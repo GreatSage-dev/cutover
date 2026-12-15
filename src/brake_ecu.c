@@ -8,6 +8,7 @@
 #include <sys/iofunc.h>
 #include <sys/dispatch.h>
 #include <sys/resmgr.h>
+#include <sys/procmgr.h>
 #include <sys/slog2.h>
 #include <sys/syspage.h>
 #include "cutover_proto.h"
@@ -185,6 +186,14 @@ int main(int argc, char **argv) {
     slog2f(g_slog_buf, 103, SLOG2_INFO,
            "ECU v%u (mode=%u, pid=%d, cpu=%d) attached at %s",
            g_version, g_mode, (int)getpid(), cpu_pin, mount_path);
+
+    /* Drop unnecessary QNX root abilities (least-privilege ECU confinement) */
+    procmgr_ability(0,
+        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_REBOOT,
+        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN,
+        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SETUID,
+        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SETGID,
+        PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
 
     dispatch_context_t *ctp = dispatch_context_alloc(g_dpp);
     while (g_running) {

@@ -29,5 +29,5 @@ kill "$QPID" 2>/dev/null || true
 
 echo "[3/3] Live QNX 8.0 Serial Output:"
 cat "$LOG_FILE"
-grep -q "SUMMARY: 10/10 TESTS PASSED" "$LOG_FILE"
-echo "ALL 10/10 QNX 8.0 TESTS PASSED."
+grep -q "SUMMARY: 11/11 TESTS PASSED" "$LOG_FILE"
+echo "ALL 11/11 QNX 8.0 TESTS PASSED."

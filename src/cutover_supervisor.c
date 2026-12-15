@@ -195,9 +195,10 @@ static int handle_shadow_swap(cutover_uds_msg_t *uds) {
     wd.armed = 0;
     if (has_wd) pthread_join(wd_th, NULL);
 
-    /* 4. Shadow passed 100%! Measure atomic _RESMGR_FLAG_BEFORE cutover in ClockCycles() */
+    /* 4. Shadow passed 100%! Measure pure _RESMGR_FLAG_BEFORE mount + full handoff in ClockCycles() */
     uint64_t t_swap0 = ClockCycles();
     int prc = devctl(shadow_fd, DCMD_CUTOVER_PROMOTE, NULL, 0, NULL);
+    uint64_t t_mount1 = ClockCycles();
     if (prc != EOK) {
         close(shadow_fd);
         close(live_fd);
@@ -247,10 +248,12 @@ static int handle_shadow_swap(cutover_uds_msg_t *uds) {
     uds->frames_verified = verified;
     uds->frames_dropped  = dropped;
     uds->active_version  = g_active_version;
+    uds->mount_us        = cycles_to_us(t_mount1 - t_swap0);
     uds->cutover_us      = cycles_to_us(t_swap1 - t_swap0);
     snprintf(uds->detail, sizeof(uds->detail),
-             "CUTOVER OK: v%u active via _RESMGR_FLAG_BEFORE in %llu us (%u/100 shadow OK, 0 drops)",
-             g_active_version, (unsigned long long)uds->cutover_us, verified);
+             "CUTOVER OK: v%u live (mount=%llu us, handoff=%llu us, %u/100 shadow, 0 drops)",
+             g_active_version, (unsigned long long)uds->mount_us,
+             (unsigned long long)uds->cutover_us, verified);
     slog2f(g_slog, 203, SLOG2_INFO, "%s", uds->detail);
     return EOK;
 }
@@ -278,14 +281,15 @@ static int uds_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb
                  "REJECTED: unprivileged euid=%u blocked by ConnectClientInfoExt", (unsigned)caller_euid);
         slog2f(g_slog, 200, SLOG2_WARNING, "%s", uds->detail);
     } else if (uds->sid == UDS_SID_REQUEST_DOWNLOAD) {
-        uint32_t expect = cutover_expected_crc(uds->target_version, uds->ecu_mode);
-        if (uds->image_crc32 != expect) {
+        uint32_t expect = 0, elf_bytes = 0;
+        if (cutover_file_crc32(CUTOVER_ECU_BINARY, &expect, &elf_bytes) != 0 || uds->image_crc32 != expect) {
             g_staged_valid = 0;
             uds->resp_sid = UDS_SID_NEGATIVE_RESP;
             uds->nrc = UDS_NRC_GENERAL_PROG_FAILURE;
             uds->active_version = g_active_version;
             snprintf(uds->detail, sizeof(uds->detail),
-                     "REJECTED: CRC32 mismatch (got=0x%08X expected=0x%08X)", uds->image_crc32, expect);
+                     "REJECTED: ELF CRC32 mismatch over %uB (got=0x%08X expected=0x%08X)",
+                     elf_bytes, uds->image_crc32, expect);
             slog2f(g_slog, 204, SLOG2_WARNING, "%s", uds->detail);
         } else {
             g_staged_version = uds->target_version;
@@ -296,7 +300,7 @@ static int uds_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb
             uds->nrc = 0;
             uds->active_version = g_active_version;
             snprintf(uds->detail, sizeof(uds->detail),
-                     "STAGED v%u (mode=%u, CRC32=0x%08X OK)", g_staged_version, g_staged_mode, g_staged_crc);
+                     "STAGED v%u (%uB ELF CRC32=0x%08X OK)", g_staged_version, elf_bytes, g_staged_crc);
         }
     } else if (uds->sid == UDS_SID_ROUTINE_CONTROL && uds->routine_id == UDS_ROUTINE_SHADOW_SWAP) {
         handle_shadow_swap(uds);

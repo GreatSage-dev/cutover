@@ -31,8 +31,8 @@ Write-Host "[3/3] Live QNX 8.0 Serial Output:"
 $out = Get-Content $LogFile -Raw
 Write-Host $out
 
-if ($out -notmatch "SUMMARY: 10/10 TESTS PASSED") {
+if ($out -notmatch "SUMMARY: 11/11 TESTS PASSED") {
     throw "Cutover verification failed!"
 }
-Write-Host "ALL 10/10 QNX 8.0 TESTS PASSED."
+Write-Host "ALL 11/11 QNX 8.0 TESTS PASSED."
 exit 0

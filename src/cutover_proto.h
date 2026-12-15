@@ -2,12 +2,14 @@
 #define CUTOVER_PROTO_H
 
 #include <stdint.h>
+#include <stdio.h>
 #include <devctl.h>
 
 /* QNX Resource Manager mount points */
 #define CUTOVER_BRAKE_PATH   "/dev/ecu/brake"
 #define CUTOVER_SHADOW_PATH  "/dev/ecu/brake_shadow"
 #define CUTOVER_UDS_PATH     "/dev/cutover/uds"
+#define CUTOVER_ECU_BINARY   "/proc/boot/brake_ecu"
 
 /* ISO 11898 CAN IDs */
 #define CAN_ID_BRAKE_CMD     0x101u
@@ -70,8 +72,9 @@ typedef struct {
     uint32_t frames_verified;
     uint32_t frames_dropped;
     uint32_t active_version;
+    uint64_t mount_us;
     uint64_t cutover_us;
-    char     detail[96];
+    char     detail[112];
 } cutover_uds_msg_t;
 
 /* QNX devctl() command codes */
@@ -92,15 +95,27 @@ static inline uint32_t cutover_crc32(const uint8_t *buf, uint32_t len) {
     return ~crc;
 }
 
-/* Expected digest for a given (version, mode) pair */
-static inline uint32_t cutover_expected_crc(uint32_t version, uint32_t mode) {
-    uint8_t tag[8];
-    tag[0] = (uint8_t)(version & 0xFFu);
-    tag[1] = (uint8_t)((version >> 8) & 0xFFu);
-    tag[2] = (uint8_t)(mode & 0xFFu);
-    tag[3] = 0xA5u;
-    tag[4] = 'Q'; tag[5] = 'N'; tag[6] = 'X'; tag[7] = '8';
-    return cutover_crc32(tag, 8u);
+/* Real IEEE 802.3 CRC32 computed over the actual ELF binary file on QNX */
+static inline int cutover_file_crc32(const char *path, uint32_t *out_crc, uint32_t *out_bytes) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+    uint32_t crc = 0xFFFFFFFFu;
+    uint32_t total = 0;
+    uint8_t buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) {
+        total += (uint32_t)n;
+        for (size_t i = 0; i < n; i++) {
+            crc ^= buf[i];
+            for (int b = 0; b < 8; b++) {
+                crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
+            }
+        }
+    }
+    fclose(fp);
+    if (out_crc) *out_crc = ~crc;
+    if (out_bytes) *out_bytes = total;
+    return 0;
 }
 
 /* Deterministic ASIL-D braking torque law (Nm, clamped 0..4000) */
