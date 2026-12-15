@@ -23,7 +23,7 @@ static uint32_t g_active_version = 1;
 static pid_t    g_active_pid = -1;
 static uint32_t g_staged_version = 0;
 static uint32_t g_staged_mode = 0;
-static uint32_t g_staged_crc = 0;
+static uint8_t  g_staged_delta_pct = 10;
 static int      g_staged_valid = 0;
 
 static uint64_t cycles_to_us(uint64_t cycles) {
@@ -169,10 +169,11 @@ static int handle_shadow_swap(cutover_uds_msg_t *uds) {
             return EOK;
         }
 
-        /* 3. Deterministic torque diff check */
+        /* 3. Safety Envelope check (allows signed calibration deltas, blocks overshoot/zero-pedal bugs) */
         uint16_t live_tq = (uint16_t)(live_io.resp.data[0] | (live_io.resp.data[1] << 8));
         uint16_t shad_tq = (uint16_t)(shad_io.resp.data[0] | (shad_io.resp.data[1] << 8));
-        if (live_tq != shad_tq) {
+        uint8_t pedal_pct = live_io.req.data[0];
+        if (!cutover_envelope_ok(pedal_pct, live_tq, shad_tq, g_staged_delta_pct)) {
             wd.armed = 0;
             if (has_wd) pthread_join(wd_th, NULL);
             close(shadow_fd);
@@ -184,8 +185,8 @@ static int handle_shadow_swap(cutover_uds_msg_t *uds) {
             uds->frames_dropped  = dropped;
             uds->active_version  = g_active_version;
             snprintf(uds->detail, sizeof(uds->detail),
-                     "ROLLBACK on frame %u: torque divergence (live=%uNm vs cand=%uNm)",
-                     i + 1, live_tq, shad_tq);
+                     "ROLLBACK on frame %u: outside +/-%u%% envelope (live=%uNm cand=%uNm)",
+                     i + 1, (unsigned)g_staged_delta_pct, live_tq, shad_tq);
             slog2f(g_slog, 202, SLOG2_ERROR, "%s", uds->detail);
             return EOK;
         }
@@ -281,26 +282,31 @@ static int uds_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb
                  "REJECTED: unprivileged euid=%u blocked by ConnectClientInfoExt", (unsigned)caller_euid);
         slog2f(g_slog, 200, SLOG2_WARNING, "%s", uds->detail);
     } else if (uds->sid == UDS_SID_REQUEST_DOWNLOAD) {
-        uint32_t expect = 0, elf_bytes = 0;
-        if (cutover_file_crc32(CUTOVER_ECU_BINARY, &expect, &elf_bytes) != 0 || uds->image_crc32 != expect) {
+        uint8_t expect_mac[32];
+        uint32_t elf_bytes = 0;
+        uint8_t delta = (uds->max_delta_pct > 0 && uds->max_delta_pct <= 25) ? uds->max_delta_pct : 10u;
+        int hrc = cutover_hmac_elf(CUTOVER_ECU_BINARY, (const uint8_t *)CUTOVER_OEM_KEY,
+                                   CUTOVER_OEM_KEY_LEN, uds->target_version, delta,
+                                   expect_mac, &elf_bytes);
+        if (hrc != 0 || !cutover_ct_memeq(uds->image_hmac, expect_mac, 32)) {
             g_staged_valid = 0;
             uds->resp_sid = UDS_SID_NEGATIVE_RESP;
-            uds->nrc = UDS_NRC_GENERAL_PROG_FAILURE;
+            uds->nrc = UDS_NRC_SECURITY_ACCESS_DENIED;
             uds->active_version = g_active_version;
             snprintf(uds->detail, sizeof(uds->detail),
-                     "REJECTED: ELF CRC32 mismatch over %uB (got=0x%08X expected=0x%08X)",
-                     elf_bytes, uds->image_crc32, expect);
+                     "REJECTED: HMAC-SHA256 mismatch over %uB ELF + manifest", elf_bytes);
             slog2f(g_slog, 204, SLOG2_WARNING, "%s", uds->detail);
         } else {
-            g_staged_version = uds->target_version;
-            g_staged_mode    = uds->ecu_mode;
-            g_staged_crc     = uds->image_crc32;
-            g_staged_valid   = 1;
+            g_staged_version   = uds->target_version;
+            g_staged_mode      = uds->ecu_mode;
+            g_staged_delta_pct = delta;
+            g_staged_valid     = 1;
             uds->resp_sid = (uint8_t)(UDS_SID_REQUEST_DOWNLOAD + UDS_SID_POSITIVE_OFFSET);
             uds->nrc = 0;
             uds->active_version = g_active_version;
             snprintf(uds->detail, sizeof(uds->detail),
-                     "STAGED v%u (%uB ELF CRC32=0x%08X OK)", g_staged_version, elf_bytes, g_staged_crc);
+                     "STAGED v%u (%uB ELF HMAC-SHA256 OK, envelope +/-%u%%)",
+                     g_staged_version, elf_bytes, (unsigned)g_staged_delta_pct);
         }
     } else if (uds->sid == UDS_SID_ROUTINE_CONTROL && uds->routine_id == UDS_ROUTINE_SHADOW_SWAP) {
         handle_shadow_swap(uds);

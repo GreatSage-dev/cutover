@@ -68,8 +68,12 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         }
 
         uint16_t torque = cutover_compute_torque(pedal, speed);
-        if (g_mode == ECU_MODE_V2_BAD_MATH) {
-            /* Inject silent +40% torque overshoot bug */
+        if (g_mode == ECU_MODE_V2_CALIB_PLUS5) {
+            /* Real +5% wet-road calibration update (legitimate behavior change inside +/-10% envelope) */
+            uint32_t t = ((uint32_t)torque * 105u) / 100u;
+            torque = (t > CUTOVER_MAX_TORQUE) ? (uint16_t)CUTOVER_MAX_TORQUE : (uint16_t)t;
+        } else if (g_mode == ECU_MODE_V2_BAD_MATH) {
+            /* Inject +40% runaway torque overshoot bug (violates +/-10% safety envelope) */
             torque = (uint16_t)((torque * 14u) / 10u);
         }
 

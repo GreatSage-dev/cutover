@@ -1,21 +1,19 @@
 # Cutover
 
-**Update a car's braking software while the car is still running — with zero reboots and zero dropped brake commands.**
+**Verify and hot-swap vehicle ECU software on QNX OS 8.0 inside a signed safety envelope — with zero reboots and zero dropped brake commands.**
 
 ## The Problem
-When a car gets an over-the-air (OTA) software update today, standard automotive updates (`ISO 14229 UDS ECUReset`) force the car to park and reboot for 20-45 minutes. If the new software has a bug, it can brick the controller.
+Automotive over-the-air (OTA) updates (`ISO 14229 UDS`) require long flash-and-reboot maintenance windows, and a bad update can brick or misbehave on a safety controller. Cutover is the **QNX 8.0 live-verification and instant-cutover layer** for permitted update windows.
 
 ## How Cutover Works on QNX OS 8.0
-On Linux, replacing a live brake driver means rebooting the system. On **QNX OS 8.0**, drivers are isolated user-space processes (**Resource Managers**).
+On monolithic kernels, replacing a live driver requires rebooting. On **QNX OS 8.0**, drivers are isolated user-space processes (**Resource Managers**).
 
-1. **Test Side-by-Side:** Cutover starts the new brake software (`v2`) in an isolated process next to the live one (`v1`) and feeds both the same 100 live braking commands (`ISO 11898 CAN`).
-2. **Block Bad Updates Automatically:** If `v2` computes wrong brake force, crashes (`SIGSEGV`), hangs, or fails a binary checksum (`CRC32`) or kernel permission check (`ConnectClientInfoExt`), Cutover kills `v2`. The car keeps braking on `v1` with **0 dropped commands**.
-3. **Instant Hot-Swap:** If `v2` matches `v1` on all 100 frames, QNX stacks `v2` directly onto `/dev/ecu/brake` (`_RESMGR_FLAG_BEFORE`), retires `v1`, and hands over control in **3.18 ms** (QEMU) with **0 lost brake commands**.
+1. **Authenticate First (`HMAC-SHA256` + `ConnectClientInfoExt`):** Cutover verifies an RFC 2104 `HMAC-SHA256` tag over the actual ELF binary and signed manifest, plus kernel-attested caller identity (`euid=0`).
+2. **Shadow-Test Inside a Safety Envelope:** Cutover starts candidate `v2` in an isolated, `procmgr_ability`-locked process alongside live `v1` and feeds both 100 live `ISO 11898 CAN` frames. Legitimate fixes inside the signed envelope (such as a **`+5%` wet-road calibration: `1800 Nm -> 1890 Nm`** inside `±10%`) pass; runaway overshoots (`+40%`), zero-pedal bugs, `SIGSEGV` crashes, or infinite loops are killed while `v1` keeps running with **0 dropped frames**.
+3. **Instant Hot-Swap (`_RESMGR_FLAG_BEFORE`):** Once verified, QNX stacks `v2` onto `/dev/ecu/brake` and retires `v1` with **0 lost brake commands** (`1.51 ms` emulated QEMU mount demo timing; bare-metal RT latency requires target hardware).
 
-## Verified Results (QNX 8.0 on QEMU)
-* **11/11 tests passed** inside real QNX 8.0 (`procnto-smp-instr`).
-* **7/7 attacks & faults blocked** (bad binary checksum, unauthorized user, `+40%` brake bug, live `SIGSEGV`, hung loop, bad CAN frame, post-swap regression).
-* **153/153 live concurrent brake frames actuated** across two live swaps (`v1 -> v2 -> v3`) with **0 lost frames**.
+## Self-Contained QEMU Verification Suite (QNX 8.0 `procnto-smp-instr`)
+* **11/11 self-contained tests passed** (`7` attacks/faults blocked, `2` live swaps `v1 -> v2 -> v3`, `119/119` concurrent live brake frames actuated with `0` lost).
 
 ## Run It in 1 Command (No Hardware Needed)
 * **Windows:** `.\scripts\build_and_run.ps1`

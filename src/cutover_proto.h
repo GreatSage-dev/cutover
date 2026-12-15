@@ -4,12 +4,18 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <devctl.h>
+#include "cutover_crypto.h"
 
 /* QNX Resource Manager mount points */
 #define CUTOVER_BRAKE_PATH   "/dev/ecu/brake"
 #define CUTOVER_SHADOW_PATH  "/dev/ecu/brake_shadow"
 #define CUTOVER_UDS_PATH     "/dev/cutover/uds"
 #define CUTOVER_ECU_BINARY   "/proc/boot/brake_ecu"
+
+/* Demo OEM HMAC-SHA256 key (production systems store keys in HSM/SHE) */
+#define CUTOVER_OEM_KEY      "QNX8-CUTOVER-OEM-DEMO-KEY-2026"
+#define CUTOVER_OEM_KEY_LEN  30u
+#define CUTOVER_MAX_TORQUE   4000u
 
 /* ISO 11898 CAN IDs */
 #define CAN_ID_BRAKE_CMD     0x101u
@@ -49,11 +55,11 @@ typedef struct {
 
 /* Candidate ECU firmware modes for deterministic adversarial testing */
 typedef enum {
-    ECU_MODE_V1_BASELINE = 1,
-    ECU_MODE_V2_GOOD     = 2,
-    ECU_MODE_V2_BAD_MATH = 3,
-    ECU_MODE_V2_CRASH    = 4,
-    ECU_MODE_V2_HANG     = 5
+    ECU_MODE_V1_BASELINE    = 1,
+    ECU_MODE_V2_CALIB_PLUS5 = 2, /* Real +5% wet-road calibration fix (inside +/-10% safety envelope) */
+    ECU_MODE_V2_BAD_MATH    = 3, /* +40% runaway torque bug (violates +/-10% safety envelope) */
+    ECU_MODE_V2_CRASH       = 4, /* Deliberate SIGSEGV mid-swap */
+    ECU_MODE_V2_HANG        = 5  /* Deliberate infinite-loop DoS */
 } cutover_ecu_mode_t;
 
 /* UDS command payload over /dev/cutover/uds */
@@ -63,7 +69,9 @@ typedef struct {
     uint16_t routine_id;
     uint32_t target_version;
     uint32_t ecu_mode;
-    uint32_t image_crc32;
+    uint8_t  max_delta_pct;   /* Declared safety envelope tolerance vs active ECU (e.g. 10%) */
+    uint8_t  pad_req[3];
+    uint8_t  image_hmac[32];  /* RFC 2104 HMAC-SHA256 over ELF binary + manifest */
     uint32_t shadow_frames;
     /* Response fields filled by supervisor */
     uint8_t  resp_sid;
@@ -74,7 +82,7 @@ typedef struct {
     uint32_t active_version;
     uint64_t mount_us;
     uint64_t cutover_us;
-    char     detail[112];
+    char     detail[120];
 } cutover_uds_msg_t;
 
 /* QNX devctl() command codes */
@@ -83,45 +91,22 @@ typedef struct {
 #define DCMD_CUTOVER_SHUTDOWN   __DION(_DCMD_MISC, 3)
 #define DCMD_CUTOVER_UDS_CMD    __DIOTF(_DCMD_MISC, 4, cutover_uds_msg_t)
 
-/* Deterministic IEEE 802.3 CRC32 */
-static inline uint32_t cutover_crc32(const uint8_t *buf, uint32_t len) {
-    uint32_t crc = 0xFFFFFFFFu;
-    for (uint32_t i = 0; i < len; i++) {
-        crc ^= buf[i];
-        for (int b = 0; b < 8; b++) {
-            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
-        }
-    }
-    return ~crc;
-}
-
-/* Real IEEE 802.3 CRC32 computed over the actual ELF binary file on QNX */
-static inline int cutover_file_crc32(const char *path, uint32_t *out_crc, uint32_t *out_bytes) {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return -1;
-    uint32_t crc = 0xFFFFFFFFu;
-    uint32_t total = 0;
-    uint8_t buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) {
-        total += (uint32_t)n;
-        for (size_t i = 0; i < n; i++) {
-            crc ^= buf[i];
-            for (int b = 0; b < 8; b++) {
-                crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
-            }
-        }
-    }
-    fclose(fp);
-    if (out_crc) *out_crc = ~crc;
-    if (out_bytes) *out_bytes = total;
-    return 0;
-}
-
-/* Deterministic ASIL-D braking torque law (Nm, clamped 0..4000) */
+/* Deterministic ASIL-D braking torque law (Nm, clamped 0..4000; 0 pedal => 0 torque) */
 static inline uint16_t cutover_compute_torque(uint8_t pedal_pct, uint8_t speed_kph) {
+    if (pedal_pct == 0) return 0;
     uint32_t t = ((uint32_t)pedal_pct * 32u) + ((uint32_t)speed_kph * 4u);
-    return (t > 4000u) ? 4000u : (uint16_t)t;
+    return (t > CUTOVER_MAX_TORQUE) ? (uint16_t)CUTOVER_MAX_TORQUE : (uint16_t)t;
+}
+
+/* Safety Envelope Validator: allows legitimate calibrated behavior changes within signed delta
+ * while blocking runaway overshoot, phantom zero-pedal braking, or out-of-range torque. */
+static inline int cutover_envelope_ok(uint8_t pedal_pct, uint16_t live_tq,
+                                      uint16_t cand_tq, uint8_t max_delta_pct) {
+    if (cand_tq > CUTOVER_MAX_TORQUE) return 0;
+    if (pedal_pct == 0 && cand_tq != 0) return 0; /* Hard invariant: zero unintended braking */
+    if (live_tq == 0) return (cand_tq == 0);
+    uint32_t diff = (cand_tq >= live_tq) ? (uint32_t)(cand_tq - live_tq) : (uint32_t)(live_tq - cand_tq);
+    return (diff * 100u) <= ((uint32_t)live_tq * (uint32_t)max_delta_pct);
 }
 
 static inline uint8_t cutover_can_crc8(const uint8_t *d, uint32_t n) {
