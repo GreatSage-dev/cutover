@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cutover | QNX OS 8.0 Zero-Downtime ECU Hot-Swap &amp; Codelab</title>
+  <meta name="description" content="Verify and hot-swap vehicle braking software on QNX OS 8.0 inside a signed safety envelope with zero reboots and zero dropped CAN frames." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #F6F7F5;
+      --surface: #FFFFFF;
+      --ink: #0F1419;
+      --muted: #4B5563;
+      --line: #D8DDD8;
+      --ok: #157347;
+      --ok-soft: #E8F5EE;
+      --err: #B42318;
+      --err-soft: #FDECEB;
+      --warn: #9A6700;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg); color: var(--ink); font-family: var(--sans); }
+    body { margin: 0; font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-decoration: none; }
+    code, pre, .mono { font-family: var(--mono); }
+    .num { font-variant-numeric: tabular-nums; }
+
+    .wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+
+    /* Single-line borderless header */
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(246, 247, 245, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav {
+      height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-weight: 700; font-size: 16px; letter-spacing: -0.03em;
+    }
+    .nav-links { display: flex; align-items: center; gap: 24px; font-size: 14px; color: var(--muted); }
+    .nav-links a:hover { color: var(--ink); }
+
+    /* Monumental Opening */
+    .hero { padding: 64px 0 40px; border-bottom: 1px solid var(--line); }
+    .hero h1 {
+      margin: 0 0 18px;
+      font-size: clamp(32px, 5vw, 56px);
+      line-height: 1.06; letter-spacing: -0.035em; font-weight: 700;
+      max-width: 900px;
+    }
+    .hero p {
+      margin: 0 0 28px; max-width: 720px; font-size: 17px; color: var(--muted);
+    }
+    .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--ink); color: #FFFFFF; border: 1px solid var(--ink);
+      padding: 11px 18px; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary:hover { background: #232A32; }
+    .btn-ghost {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: transparent; color: var(--ink); border: 1px solid var(--line);
+      padding: 11px 18px; border-radius: 6px; font-size: 14px; font-weight: 500;
+    }
+    .btn-ghost:hover { border-color: var(--ink); }
+
+    /* Hairline Metric Strip */
+    .metrics {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      border-bottom: 1px solid var(--line);
+    }
+    .metric {
+      padding: 20px 24px; border-right: 1px solid var(--line);
+    }
+    .metric:last-child { border-right: 0; }
+    .metric-val { font-size: 26px; font-weight: 700; letter-spacing: -0.025em; }
+    .metric-lbl { font-size: 13px; color: var(--muted); margin-top: 4px; }
+
+    /* Interactive Proof Workbench */
+    section { padding: 56px 0; border-bottom: 1px solid var(--line); }
+    h2 {
+      margin: 0 0 10px; font-size: clamp(24px, 3vw, 32px);
+      letter-spacing: -0.025em; font-weight: 700;
+    }
+    .sub { margin: 0 0 24px; color: var(--muted); max-width: 760px; font-size: 15px; }
+
+    .tabs {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px;
+      border-bottom: 1px solid var(--line); padding-bottom: 14px;
+    }
+    .tab {
+      background: transparent; border: 1px solid var(--line); color: var(--muted);
+      padding: 8px 12px; border-radius: 5px; font-size: 13px; font-weight: 500; cursor: pointer;
+      font-family: var(--sans);
+    }
+    .tab[aria-selected="true"] {
+      background: var(--ink); color: #FFFFFF; border-color: var(--ink);
+    }
+
+    .stage {
+      display: grid; grid-template-columns: 1.15fr 1fr;
+      border: 1px solid var(--line); background: var(--surface); border-radius: 8px; overflow: hidden;
+    }
+    .stage-left { padding: 24px; border-right: 1px solid var(--line); }
+    .stage-right { padding: 24px; background: #11161C; color: #E6EDF3; display: flex; flex-direction: column; }
+
+    .status-line {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 5px 10px; border-radius: 4px; font-size: 13px; font-weight: 600; margin-bottom: 14px;
+    }
+    .status-ok { background: var(--ok-soft); color: var(--ok); }
+    .status-err { background: var(--err-soft); color: var(--err); }
+
+    .proc-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0;
+    }
+    .proc-box {
+      border: 1px solid var(--line); border-radius: 6px; padding: 14px; background: var(--bg);
+    }
+    .proc-title { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    .proc-meta { font-size: 13px; color: var(--muted); font-family: var(--mono); }
+
+    .env-bar-wrap { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .env-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+    .bar-track {
+      height: 12px; background: #E5E8E5; border-radius: 3px; position: relative; overflow: hidden;
+    }
+    .bar-safe {
+      position: absolute; top: 0; bottom: 0; left: 40%; width: 20%; background: rgba(21, 115, 71, 0.22);
+      border-left: 1px solid var(--ok); border-right: 1px solid var(--ok);
+    }
+    .bar-marker {
+      position: absolute; top: 0; bottom: 0; width: 4px; border-radius: 2px;
+      transition: left 240ms ease;
+    }
+
+    .term-head {
+      font-size: 13px; color: #9BA6B2; font-family: var(--mono);
+      padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid #26303B;
+      display: flex; justify-content: space-between; gap: 8px;
+    }
+    .term-body {
+      margin: 0; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word;
+      color: #D2DCE6; flex: 1;
+    }
+    .term-note { font-size: 12.5px; color: #8B97A4; margin-top: 14px; padding-top: 10px; border-top: 1px solid #26303B; }
+
+    /* Sticky Left / Flowing Right Codelab Ledger */
+    .ledger { display: grid; grid-template-columns: 5fr 7fr; gap: 40px; align-items: start; }
+    .ledger-sticky { position: sticky; top: 84px; }
+    .step-row {
+      padding: 24px 0; border-top: 1px solid var(--line);
+    }
+    .step-row:first-child { border-top: 0; padding-top: 0; }
+    .step-row h3 { margin: 0 0 8px; font-size: 18px; letter-spacing: -0.015em; }
+    .step-row p { margin: 0 0 12px; color: var(--muted); }
+    pre.code {
+      margin: 0; padding: 14px 16px; background: #11161C; color: #E6EDF3;
+      border-radius: 6px; font-size: 13px; overflow-x: auto; line-height: 1.5;
+    }
+
+    /* Architectural Audit Table */
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 14px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-size: 13px; font-weight: 600; color: var(--muted); }
+
+    footer { padding: 32px 0; font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+
+    @media (max-width: 860px) {
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+      .metric { border-bottom: 1px solid var(--line); }
+      .stage { grid-template-columns: 1fr; }
+      .stage-left { border-right: 0; border-bottom: 1px solid var(--line); }
+      .ledger { grid-template-columns: 1fr; }
+      .ledger-sticky { position: static; }
+      .nav-links { gap: 14px; font-size: 13px; }
+    }
+    @media (max-width: 520px) {
+      .proc-grid { grid-template-columns: 1fr; }
+      .nav-links a.hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="#top" aria-label="Cutover Home">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <rect x="2" y="3" width="10" height="5" fill="currentColor" />
+          <rect x="8" y="12" width="10" height="5" fill="currentColor" />
+          <path d="M12 5.5H16V10H4V14.5H8" stroke="currentColor" stroke-width="1.8" />
+        </svg>
+        <span>Cutover</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#proof">QEMU Proof</a>
+        <a href="#codelab">QNX Codelab</a>
+        <a href="#audit" class="hide-sm">Audit &amp; Limits</a>
+        <a href="https://github.com/GreatSage-dev/cutover" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="wrap hero">
+      <h1>Update vehicle braking software on QNX OS 8.0 inside a signed safety envelope.</h1>
+      <p>
+        Cutover is a QNX OS 8.0 live-verification and instant-cutover layer for permitted automotive OTA windows.
+        It authenticates the ELF binary with HMAC-SHA256, shadow-tests candidate ECUs in isolated processes across live ISO 11898 CAN frames, and hot-swaps via <code>_RESMGR_FLAG_BEFORE</code> with zero reboots and zero dropped brake commands.
+      </p>
+      <div class="hero-actions">
+        <a class="btn-primary" href="#proof">Inspect 11/11 QNX 8.0 Proof</a>
+        <a class="btn-ghost" href="#codelab">Read QNX 8.0 Codelab</a>
+        <a class="btn-ghost" href="https://github.com/GreatSage-dev/cutover" target="_blank" rel="noopener">Clone Repository</a>
+      </div>
+    </div>
+
+    <div class="wrap metrics num">
+      <div class="metric">
+        <div class="metric-val">11 / 11</div>
+        <div class="metric-lbl">Self-contained QNX 8.0 QEMU tests passed</div>
+      </div>
+      <div class="metric">
+        <div class="metric-val">0 lost</div>
+        <div class="metric-lbl">119/119 concurrent CAN brake frames actuated</div>
+      </div>
+      <div class="metric">
+        <div class="metric-val">1.51 ms</div>
+        <div class="metric-lbl">_RESMGR_FLAG_BEFORE mount (emulated QEMU)</div>
+      </div>
+      <div class="metric">
+        <div class="metric-val">+5% fix</div>
+        <div class="metric-lbl">1800 Nm to 1890 Nm approved inside +/-10% envelope</div>
+      </div>
+    </div>
+
+    <section id="proof">
+      <div class="wrap">
+        <h2>Interactive QNX 8.0 QEMU Proof Replay</h2>
+        <p class="sub">
+          Select any test scenario below to inspect how QNX OS 8.0 (<code>procnto-smp-instr</code>) handled it during our verified QEMU execution. Every log line on the right is verbatim captured serial output from <code>.\scripts\build_and_run.ps1</code>.
+        </p>
+
+        <div class="tabs" role="tablist" aria-label="QNX 8.0 Test Scenarios">
+          <button class="tab" role="tab" aria-selected="true" data-id="t7">T7: +5% Calib Hot-Swap</button>
+          <button class="tab" role="tab" aria-selected="false" data-id="t4">T4: +40% Overshoot Rollback</button>
+          <button class="tab" role="tab" aria-selected="false" data-id="t5">T5: Live SIGSEGV Isolation</button>
+          <button class="tab" role="tab" aria-selected="false" data-id="t6">T6: Hung ECU Watchdog</button>
+          <button class="tab" role="tab" aria-selected="false" data-id="t2">T2: Forged HMAC-SHA256</button>
+          <button class="tab" role="tab" aria-selected="false" data-id="t3">T3: Unprivileged euid=1000</button>
+          <button class="tab" role="tab" aria-selected="false" data-id="t11">T11: 119/119 Concurrent CAN</button>
+        </div>
+
+        <div class="stage">
+          <div class="stage-left">
+            <div id="status-badge" class="status-line status-ok">APPROVED &amp; HOT-SWAPPED</div>
+            <h3 id="sc-title" style="margin:0 0 8px;font-size:20px;"></h3>
+            <p id="sc-desc" style="margin:0;color:var(--muted);font-size:14.5px;"></p>
+
+            <div class="proc-grid">
+              <div class="proc-box">
+                <div class="proc-title">Active ECU (/dev/ecu/brake)</div>
+                <div id="proc-live" class="proc-meta"></div>
+              </div>
+              <div class="proc-box">
+                <div class="proc-title">Shadow Candidate (CPU 1)</div>
+                <div id="proc-shad" class="proc-meta"></div>
+              </div>
+            </div>
+
+            <div class="env-bar-wrap">
+              <div class="env-row">
+                <span>Signed Safety Envelope (+/-10% vs live ECU)</span>
+                <span id="env-val" class="mono num" style="font-weight:600;"></span>
+              </div>
+              <div class="bar-track" aria-hidden="true">
+                <div class="bar-safe"></div>
+                <div id="env-marker" class="bar-marker" style="left:55%;background:var(--ok);"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage-right">
+            <div class="term-head">
+              <span>QNX 8.0 procnto-smp-instr (QEMU x86_64)</span>
+              <span class="num">exit code 0</span>
+            </div>
+            <pre id="term-log" class="term-body"></pre>
+            <div class="term-note">
+              Verbatim serial output from <code>.\scripts\build_and_run.ps1</code>. Emulated QEMU TCG timing is for demo reproducibility, not bare-metal RT certification.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="codelab">
+      <div class="wrap ledger">
+        <div class="ledger-sticky">
+          <h2>QNX 8.0 Codelab</h2>
+          <p class="sub">
+            Reproduce the entire custom <code>mkifs</code> microkernel image, isolated Resource Managers, HMAC-SHA256 verification, and 11-test QEMU suite on your own machine with no physical board required.
+          </p>
+          <a class="btn-ghost" href="https://github.com/GreatSage-dev/cutover/blob/main/codelab/cutover-zero-downtime-ecu-hotswap.md" target="_blank" rel="noopener">Open Full qnx/codelabs Markdown</a>
+        </div>
+
+        <div>
+          <div class="step-row">
+            <h3>1. Stack Candidate ECU with _RESMGR_FLAG_BEFORE</h3>
+            <p>Once candidate v2 passes 100 live CAN frames inside the signed safety envelope, it attaches directly onto <code>/dev/ecu/brake</code> while v1 is still mounted, preventing any <code>ENOENT</code> window.</p>
+            <pre class="code">g_live_id = resmgr_attach(g_dpp, &amp;g_rattr, "/dev/ecu/brake",
+                          _FTYPE_ANY, _RESMGR_FLAG_BEFORE,
+                          &amp;g_cfuncs, &amp;g_ifuncs, &amp;g_ioattr);</pre>
+          </div>
+
+          <div class="step-row">
+            <h3>2. Lock Down ECU Privileges &amp; Caller Identity</h3>
+            <p>Each ECU pins to a dedicated core via Bound Multiprocessing and drops root abilities with <code>procmgr_ability()</code>. The UDS supervisor verifies caller identity via <code>ConnectClientInfoExt()</code>.</p>
+            <pre class="code">procmgr_ability(0,
+    PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_REBOOT,
+    PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN,
+    PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SETUID,
+    PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);</pre>
+          </div>
+
+          <div class="step-row">
+            <h3>3. Build the Custom QNX 8.0 IFS Image</h3>
+            <p>QNX SDP 8.0 splits <code>ldqnx-64.so.2</code> from <code>libc.so.6</code> and links <code>devc-ser8250</code> against <code>libsecpol.so.1</code>. Bundle both in <code>cutover.build</code> and compile with <code>mkifs</code>.</p>
+            <pre class="code">qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o brake_ecu src/brake_ecu.c -lslog2
+qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o cutover_supervisor src/cutover_supervisor.c -lslog2
+qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o cutover_test tests/test_cutover.c
+mkifs cutover.build cutover.ifs</pre>
+          </div>
+
+          <div class="step-row">
+            <h3>4. Boot in QEMU &amp; Inspect slog2info</h3>
+            <p>Pass <code>-cpu max</code> to QEMU so QNX 8.0 x86_64 receives required x86-64-v2 instructions. One command compiles, boots, and verifies all 11 tests:</p>
+            <pre class="code"># Windows PowerShell
+.\scripts\build_and_run.ps1
+
+# Linux / macOS
+./scripts/build_and_run.sh</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="audit">
+      <div class="wrap">
+        <h2>Second-Pass Audit &amp; Honest Limits</h2>
+        <p class="sub">
+          Real QNX 8.0 kernel bugs caught during testing plus transparent boundaries between this QEMU demo and production ISO 26262 hardware.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Area</th>
+              <th>What Is Verified Today (QNX 8.0 QEMU)</th>
+              <th>Known Limits / Production Path</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Safety Envelope</strong></td>
+              <td>Approves real <code>+5%</code> wet-road calibration (<code>1800 Nm -&gt; 1890 Nm</code>) inside signed <code>+/-10%</code> bounds; kills <code>+40%</code> overshoot &amp; zero-pedal bugs.</td>
+              <td>100 shadow frames is a demo window, not full ISO 26262 edge-case certification (ABS lockup, sensor dropout).</td>
+            </tr>
+            <tr>
+              <td><strong>Crypto &amp; Identity</strong></td>
+              <td>Constant-time RFC 2104 <code>HMAC-SHA256</code> over 12,288B ELF + manifest; kernel-attested <code>ConnectClientInfoExt</code>; <code>procmgr_ability()</code> lock.</td>
+              <td>Uses compiled-in demo OEM key; production stores asymmetric Ed25519/ECDSA keys in hardware HSM/SHE + boot <code>secpol</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>Kernel Timing</strong></td>
+              <td>Real <code>ClockCycles()</code> measurement: <code>1.51 ms</code> pure <code>_RESMGR_FLAG_BEFORE</code> mount, <code>0</code> lost frames across 119 concurrent CAN calls.</td>
+              <td>Measured under unaccelerated QEMU TCG emulation, not bare-metal automotive silicon or physical CAN-FD transceivers.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <span>Cutover · Built for QNX Global Hackathon 2026 (MIT License)</span>
+    <span><a href="https://github.com/GreatSage-dev/cutover" target="_blank" rel="noopener">github.com/GreatSage-dev/cutover</a></span>
+  </footer>
+
+  <script>
+    const SCENARIOS = {
+      t7: {
+        ok: true,
+        badge: 'APPROVED & HOT-SWAPPED (v1 -> v2)',
+        title: 'Real +5% Wet-Road Calibration Update Approved',
+        desc: 'Candidate v2 improves braking torque by +5% (1800 Nm -> 1890 Nm). Because it passes HMAC-SHA256 authentication and stays inside the signed +/-10% safety envelope across 100 live CAN frames, QNX stacks v2 onto /dev/ecu/brake with _RESMGR_FLAG_BEFORE and retires v1 with 0 dropped frames.',
+        live: 'v1 -> v2 promoted\nCPU 0 -> CPU 1\n0 dropped CAN frames',
+        shad: 'v2_calib_plus5\n100/100 shadow OK\n1800 Nm -> 1890 Nm (+5%)',
+        envVal: '+5.0% (INSIDE +/-10%)',
+        markerLeft: '55%',
+        log: `[PASS] T7 THROTTLE: Live v1->v2 (+5% Calib Fix)\n  CUTOVER OK: v2 live (mount=6154 us, handoff=19630 us, 100/100 shadow, 0 drops)\n\n[PASS] T10 THROTTLE: Live v2->v3 Back-to-Back\n  CUTOVER OK: v3 live (mount=1515 us, handoff=11801 us, 100/100 shadow, 0 drops)\n\nslog2info -b cutover_sup:\n  Dec 15 12:21:22.519 cutover_sup.5 uds 203 CUTOVER OK: v2 live\n  Dec 15 12:21:22.741 cutover_sup.5 uds 203 CUTOVER OK: v3 live`
+      },
+      t4: {
+        ok: false,
+        badge: 'BLOCKED & ROLLED BACK (0 DROPS)',
+        title: '+40% Runaway Torque Bug Caught on Frame 2',
+        desc: 'Candidate v2 injects a +40% torque overshoot (543 Nm vs 388 Nm live). The deterministic safety envelope catches the violation immediately, kills v2 with SIGKILL, and keeps v1 serving live braking frames uninterrupted.',
+        live: 'v1 UNTOUCHED\n388 Nm output\n0 dropped CAN frames',
+        shad: 'v2_bad_math KILLED\n543 Nm (+40% overshoot)\nViolated +/-10% envelope',
+        envVal: '+40.0% (VIOLATION)',
+        markerLeft: '88%',
+        log: `[PASS] T4 Attack: +40% Overshoot (Outside +/-10%)\n  ROLLBACK on frame 2: outside +/-10% envelope (live=388Nm cand=543Nm)\n\nslog2info -b cutover_sup:\n  Dec 15 12:21:22.096 cutover_sup.5 uds 202 ROLLBACK on frame 2: outside +/-10% envelope (live=388Nm cand=543Nm)`
+      },
+      t5: {
+        ok: false,
+        badge: 'MICROKERNEL ISOLATED SIGSEGV (0 DROPS)',
+        title: 'Live SIGSEGV Crash Inside Candidate ECU',
+        desc: 'Candidate v2 deliberately dereferences NULL on frame 3. QNX procnto terminates only the isolated candidate process (Process 8); the supervisor detects the disconnect and rolls back while v1 continues braking without interruption.',
+        live: 'v1 UNTOUCHED\nIsolated address space\n0 dropped CAN frames',
+        shad: 'Process 8 (brake_ecu)\nterminated SIGSEGV\nfltno=11 mapaddr=0x11ee',
+        envVal: 'FAULT ISOLATED',
+        markerLeft: '94%',
+        log: `Process 8 (brake_ecu) terminated SIGSEGV code=1 fltno=11\n  ip=00000048f4df71ee mapaddr=00000000000011ee ref=0000000000000000\n\n[PASS] T5 Attack: Candidate SIGSEGV Mid-Swap\n  ROLLBACK on frame 3: candidate SIGSEGV/disconnect (errno=3)\n\nslog2info -b cutover_sup:\n  Dec 15 12:21:22.186 cutover_sup.5 uds 201 ROLLBACK on frame 3: candidate SIGSEGV/disconnect`
+      },
+      t6: {
+        ok: false,
+        badge: 'WATCHDOG SIGKILL RECOVERY (0 DROPS)',
+        title: 'Infinite-Loop / Wedged Candidate ECU',
+        desc: 'Candidate v2 enters an infinite loop inside io_devctl(). Because a wedged QNX server cannot service _NTO_CHF_UNBLOCK pulses, the supervisor watchdog thread detects zero progress, issues SIGKILL, unblocks IPC, and preserves v1.',
+        live: 'v1 UNTOUCHED\nDedicated CPU 0 (BMP)\n0 dropped CAN frames',
+        shad: 'v2_hang KILLED\n80 ms watchdog tripped\nUDS NRC 0x78 Timeout',
+        envVal: 'TIMEOUT -> SIGKILL',
+        markerLeft: '92%',
+        log: `[PASS] T6 Attack: Hung ECU Watchdog (SIGKILL)\n  ROLLBACK on frame 3: watchdog timeout -> SIGKILL (errno=3)\n\nslog2info -b cutover_sup:\n  Dec 15 12:21:22.358 cutover_sup.5 uds 201 ROLLBACK on frame 3: watchdog timeout -> SIGKILL (errno=3)`
+      },
+      t2: {
+        ok: false,
+        badge: 'CRYPTO REJECTED BEFORE SPAWN',
+        title: 'Forged HMAC-SHA256 Firmware Signature',
+        desc: 'An attacker modifies 1 bit of the UDS RequestDownload HMAC-SHA256 tag. The supervisor recomputes RFC 2104 HMAC-SHA256 over all 12,288 bytes of /proc/boot/brake_ecu plus the manifest and rejects it in constant time before spawning anything.',
+        live: 'v1 UNTOUCHED\nCandidate never spawned\n0 dropped CAN frames',
+        shad: 'NOT SPAWNED\n12,288B ELF verified\nUDS 0x7F / NRC 0x33',
+        envVal: 'HMAC MISMATCH',
+        markerLeft: '90%',
+        log: `[PASS] T2 Attack: Forged HMAC-SHA256 Signature\n  REJECTED: HMAC-SHA256 mismatch over 12288B ELF + manifest\n\nslog2info -b cutover_sup:\n  Dec 15 12:21:21.980 cutover_sup.5 uds 204 REJECTED: HMAC-SHA256 mismatch over 12288B ELF + manifest`
+      },
+      t3: {
+        ok: false,
+        badge: 'KERNEL IDENTITY BLOCKED (EPERM)',
+        title: 'Unprivileged UDS Caller (euid=1000)',
+        desc: 'A non-root client attempts to stage a valid signed ECU update. The supervisor calls QNX ConnectClientInfoExt(ctp->info.scoid) to query kernel-attested credentials and rejects euid=1000 with UDS 0x7F / NRC 0x33.',
+        live: 'v1 UNTOUCHED\nKernel-verified euid\n0 dropped CAN frames',
+        shad: 'BLOCKED AT /dev/cutover/uds\neuid=1000 != 0\nUDS 0x7F / NRC 0x33',
+        envVal: 'ACCESS DENIED',
+        markerLeft: '90%',
+        log: `[PASS] T3 Attack: Unprivileged UDS Caller (euid=1000)\n  REJECTED: unprivileged euid=1000 blocked by ConnectClientInfoExt\n\nslog2info -b cutover_sup:\n  Dec 15 12:21:21.987 cutover_sup.5 uds 200 REJECTED: unprivileged euid=1000 blocked by ConnectClientInfoExt`
+      },
+      t11: {
+        ok: true,
+        badge: '119/119 LIVE FRAMES ACTUATED (0 LOST)',
+        title: 'Concurrent Live Vehicle CAN Stream Across v1 -> v2 -> v3',
+        desc: 'An independent vehicle client thread streams ISO 11898 CAN brake commands at ~250 Hz throughout T4-T10 (5 live faults + 2 hot-swaps). When v1 and v2 retire, the client reconnects to the already-mounted replacement on /dev/ecu/brake with 0 lost actuations.',
+        live: 'v1 -> v2 -> v3\n2 zero-loss reconnects\n119/119 frames actuated',
+        shad: 'procmgr_ability locked\n5 faults isolated live\n0 lost brake commands',
+        envVal: '119/119 OK (0 LOST)',
+        markerLeft: '52%',
+        log: `[PASS] T11 CONCURRENT: Live Vehicle CAN Stream\n  119/119 live frames actuated, 0 lost, 2 zero-loss reconnects (v1+v2+v3)\n\nSUMMARY: 11/11 TESTS PASSED | Active ECU on /dev/ecu/brake = v3 (v1=1800Nm -> v2=1890Nm +5%)\nALL 11/11 QNX 8.0 TESTS PASSED.`
+      }
+    };
+
+    const tabs = Array.from(document.querySelectorAll('.tab'));
+    function render(id) {
+      const s = SCENARIOS[id];
+      tabs.forEach(t => t.setAttribute('aria-selected', t.dataset.id === id ? 'true' : 'false'));
+      const badge = document.getElementById('status-badge');
+      badge.textContent = s.badge;
+      badge.className = 'status-line ' + (s.ok ? 'status-ok' : 'status-err');
+      document.getElementById('sc-title').textContent = s.title;
+      document.getElementById('sc-desc').textContent = s.desc;
+      document.getElementById('proc-live').textContent = s.live;
+      document.getElementById('proc-shad').textContent = s.shad;
+      document.getElementById('env-val').textContent = s.envVal;
+      const m = document.getElementById('env-marker');
+      m.style.left = s.markerLeft;
+      m.style.background = s.ok ? 'var(--ok)' : 'var(--err)';
+      document.getElementById('term-log').textContent = s.log;
+    }
+    tabs.forEach(t => t.addEventListener('click', () => render(t.dataset.id)));
+    render('t7');
+  </script>
+</body>
+</html>
